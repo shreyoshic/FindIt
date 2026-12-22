@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Browse Items — FindIt</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="site-header" id="siteHeader"></header>
+
+  <main class="container">
+    <div class="page-header">
+      <div>
+        <span class="eyebrow">Live Campus Directory</span>
+        <h1 class="page-title">Browse Lost &amp; Found Items</h1>
+        <p class="page-subtitle">
+          Search by keyword or filter across categories, campus buildings, and report status.
+        </p>
+      </div>
+      <div class="header-actions">
+        <a class="btn btn-primary" href="report.html">+ Report Item</a>
+      </div>
+    </div>
+
+    <section class="filter-panel" aria-label="Filter items">
+      <form class="filter-grid" id="filterForm">
+        <div class="field-group">
+          <label class="field-label" for="searchInput">Search Item Name</label>
+          <input
+            class="input"
+            type="search"
+            id="searchInput"
+            placeholder="e.g., calculator, bottle, ID card..."
+          />
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="typeFilter">Type</label>
+          <select class="select" id="typeFilter">
+            <option value="">All Types</option>
+            <option value="lost">Lost</option>
+            <option value="found">Found</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="categoryFilter">Category</label>
+          <select class="select" id="categoryFilter">
+            <option value="">All Categories</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="locationFilter">Location</label>
+          <select class="select" id="locationFilter">
+            <option value="">All Locations</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="statusFilter">Status</label>
+          <select class="select" id="statusFilter">
+            <option value="">All Statuses</option>
+            <option value="open">Open</option>
+            <option value="claimed">Claimed</option>
+            <option value="returned">Returned</option>
+            <option value="closed">Closed</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <button type="button" class="btn btn-secondary" id="resetFiltersBtn">Reset</button>
+        </div>
+      </form>
+    </section>
+
+    <div class="results-meta">
+      <span id="resultsCount">Loading records...</span>
+    </div>
+
+    <div id="itemsContainer">
+      <div class="loading-box">
+        <div class="spinner"></div>
+        Loading items from MySQL...
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>FindIt &middot; Campus Lost &amp; Found Management System</span>
+      <span>Live filtered query results from MySQL</span>
+    </div>
+  </footer>
+
+  <script src="script.js"></script>
+  <script>
+    (async function () {
+      const currentUser = await FindIt.initNav('browse');
+
+      const searchInput = document.getElementById('searchInput');
+      const typeFilter = document.getElementById('typeFilter');
+      const categoryFilter = document.getElementById('categoryFilter');
+      const locationFilter = document.getElementById('locationFilter');
+      const statusFilter = document.getElementById('statusFilter');
+      const resetBtn = document.getElementById('resetFiltersBtn');
+      const itemsContainer = document.getElementById('itemsContainer');
+      const resultsCount = document.getElementById('resultsCount');
+
+      let debounceTimer = null;
+
+      async function populateDropdowns() {
+        const meta = await FindIt.loadMeta();
+        meta.categories.forEach((cat) => {
+          const opt = document.createElement('option');
+          opt.value = cat.category_id;
+          opt.textContent = cat.category_name;
+          categoryFilter.appendChild(opt);
+        });
+        meta.locations.forEach((loc) => {
+          const opt = document.createElement('option');
+          opt.value = loc.location_id;
+          opt.textContent = loc.location_name;
+          locationFilter.appendChild(opt);
+        });
+      }
+
+      async function fetchAndRenderItems() {
+        itemsContainer.innerHTML = `
+          <div class="loading-box">
+            <div class="spinner"></div>
+            Searching database...
+          </div>
+        `;
+
+        const params = new URLSearchParams();
+        if (searchInput.value.trim()) params.set('search', searchInput.value.trim());
+        if (typeFilter.value) params.set('type', typeFilter.value);
+        if (categoryFilter.value) params.set('category_id', categoryFilter.value);
+        if (locationFilter.value) params.set('location_id', locationFilter.value);
+        if (statusFilter.value) params.set('status', statusFilter.value);
+
+        try {
+          const query = params.toString();
+          const { items } = await FindIt.apiFetch(`/api/items${query ? `?${query}` : ''}`);
+          resultsCount.textContent = `Showing ${items.length} ${items.length === 1 ? 'item' : 'items'}`;
+
+          if (items.length === 0) {
+            itemsContainer.innerHTML = `
+              <div class="empty-box">
+                <h3>No matching items found</h3>
+                <p>Try adjusting your search keywords or clearing active filters.</p>
+              </div>
+            `;
+            return;
+          }
+
+          itemsContainer.innerHTML = `
+            <div class="cards-grid">
+              ${items.map((item) => FindIt.renderItemCard(item, currentUser)).join('')}
+            </div>
+          `;
+
+          itemsContainer.querySelectorAll('.view-item-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              FindIt.openItemModal(btn.dataset.itemId, currentUser, fetchAndRenderItems);
+            });
+          });
+        } catch (err) {
+          resultsCount.textContent = 'Error loading items';
+          itemsContainer.innerHTML = `
+            <div class="form-error">${FindIt.escapeHtml(err.message)}</div>
+          `;
+        }
+      }
+
+      // Apply optional query params on first load (e.g. ?type=found)
+      const urlParams = new URLSearchParams(window.location.search);
+      if (urlParams.get('type')) typeFilter.value = urlParams.get('type');
+
+      try {
+        await populateDropdowns();
+      } catch (err) {
+        FindIt.showToast(`Failed to load categories/locations: ${err.message}`, 'error');
+      }
+
+      await fetchAndRenderItems();
+
+      searchInput.addEventListener('input', () => {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(fetchAndRenderItems, 260);
+      });
+
+      [typeFilter, categoryFilter, locationFilter, statusFilter].forEach((sel) => {
+        sel.addEventListener('change', fetchAndRenderItems);
+      });
+
+      document.getElementById('filterForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        fetchAndRenderItems();
+      });
+
+      resetBtn.addEventListener('click', () => {
+        searchInput.value = '';
+        typeFilter.value = '';
+        categoryFilter.value = '';
+        locationFilter.value = '';
+        statusFilter.value = '';
+        fetchAndRenderItems();
+      });
+    })();
+  </script>
+</body>
+</html>

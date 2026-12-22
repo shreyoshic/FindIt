@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Register — FindIt</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="site-header" id="siteHeader"></header>
+
+  <main class="container">
+    <div class="auth-wrap">
+      <section class="auth-card">
+        <span class="eyebrow">Student Registration</span>
+        <h1>Create your FindIt account</h1>
+        <p class="sub">Register to report lost or found belongings and submit ownership claims.</p>
+
+        <form id="registerForm" class="auth-form" novalidate>
+          <div id="registerError" class="form-error hidden"></div>
+
+          <div class="field-group">
+            <label class="field-label" for="nameInput">Full Name</label>
+            <input
+              class="input"
+              type="text"
+              id="nameInput"
+              required
+              maxlength="100"
+              autocomplete="name"
+              placeholder="e.g., Ananya Kulkarni"
+            />
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="emailInput">Email Address</label>
+            <input
+              class="input"
+              type="email"
+              id="emailInput"
+              required
+              maxlength="100"
+              autocomplete="email"
+              placeholder="name@campus.edu"
+            />
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="passwordInput">Password (min. 6 characters)</label>
+            <input
+              class="input"
+              type="password"
+              id="passwordInput"
+              required
+              minlength="6"
+              autocomplete="new-password"
+              placeholder="Choose a secure password"
+            />
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="confirmInput">Confirm Password</label>
+            <input
+              class="input"
+              type="password"
+              id="confirmInput"
+              required
+              minlength="6"
+              autocomplete="new-password"
+              placeholder="Re-enter your password"
+            />
+          </div>
+
+          <button type="submit" class="btn btn-primary" id="registerBtn" style="margin-top:4px;">
+            Create Account
+          </button>
+        </form>
+
+        <div class="auth-footer">
+          Already registered? <a href="login.html">Sign in here</a>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>FindIt &middot; Campus Lost &amp; Found Management System</span>
+      <span>Passwords hashed with bcrypt before storing in MySQL</span>
+    </div>
+  </footer>
+
+  <script src="script.js"></script>
+  <script>
+    (async function () {
+      const existingUser = await FindIt.initNav('register');
+      if (existingUser) {
+        window.location.href = 'index.html';
+        return;
+      }
+
+      const form = document.getElementById('registerForm');
+      const errorBox = document.getElementById('registerError');
+      const registerBtn = document.getElementById('registerBtn');
+
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        errorBox.classList.add('hidden');
+
+        const name = document.getElementById('nameInput').value.trim();
+        const email = document.getElementById('emailInput').value.trim();
+        const password = document.getElementById('passwordInput').value;
+        const confirm = document.getElementById('confirmInput').value;
+
+        if (name.length < 2) {
+          errorBox.textContent = 'Full name must be at least 2 characters.';
+          errorBox.classList.remove('hidden');
+          return;
+        }
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          errorBox.textContent = 'Please enter a valid email address.';
+          errorBox.classList.remove('hidden');
+          return;
+        }
+        if (password.length < 6) {
+          errorBox.textContent = 'Password must be at least 6 characters long.';
+          errorBox.classList.remove('hidden');
+          return;
+        }
+        if (password !== confirm) {
+          errorBox.textContent = 'Passwords do not match.';
+          errorBox.classList.remove('hidden');
+          return;
+        }
+
+        registerBtn.disabled = true;
+        registerBtn.textContent = 'Creating account...';
+
+        try {
+          const res = await FindIt.apiFetch('/api/auth/register', {
+            method: 'POST',
+            body: JSON.stringify({ name, email, password }),
+          });
+          FindIt.setSession(res.token, res.user);
+          FindIt.showToast('Account created! Welcome to FindIt.', 'success');
+          window.location.href = 'index.html';
+        } catch (err) {
+          errorBox.textContent = err.message;
+          errorBox.classList.remove('hidden');
+          registerBtn.disabled = false;
+          registerBtn.textContent = 'Create Account';
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

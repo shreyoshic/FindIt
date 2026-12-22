@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Report an Item — FindIt</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="site-header" id="siteHeader"></header>
+
+  <main class="container">
+    <div class="page-header">
+      <div>
+        <span class="eyebrow">Submit New Report</span>
+        <h1 class="page-title">Report a Lost or Found Item</h1>
+        <p class="page-subtitle">
+          Provide clear details so classmates and campus administrators can match belongings accurately.
+        </p>
+      </div>
+      <div class="header-actions">
+        <a class="btn btn-secondary" href="browse.html">Browse Existing Items</a>
+      </div>
+    </div>
+
+    <div id="authGuard" class="guard-box hidden">
+      <h3>Sign in required to report an item</h3>
+      <p>Reports are linked to your verified campus account so claims and updates stay traceable.</p>
+      <div style="display:flex; justify-content:center; gap:10px; margin-top:16px;">
+        <a class="btn btn-primary" href="login.html?redirect=report.html">Sign In</a>
+        <a class="btn btn-secondary" href="register.html">Create Account</a>
+      </div>
+    </div>
+
+    <div id="reportWorkspace" class="form-layout hidden">
+      <section class="panel">
+        <form id="reportForm" novalidate>
+          <div id="reportError" class="form-error hidden" style="margin-bottom:16px;"></div>
+          <div id="reportSuccess" class="form-success hidden" style="margin-bottom:16px;"></div>
+
+          <div class="form-grid">
+            <div class="field-group form-full">
+              <span class="field-label">Report Type *</span>
+              <div class="segmented">
+                <label class="seg-option">
+                  <input type="radio" name="item_type" value="lost" checked />
+                  <span class="seg-label">
+                    <span class="seg-title">I Lost Something</span>
+                    <span class="seg-sub">Misplaced on campus</span>
+                  </span>
+                </label>
+                <label class="seg-option">
+                  <input type="radio" name="item_type" value="found" />
+                  <span class="seg-label">
+                    <span class="seg-title">I Found Something</span>
+                    <span class="seg-sub">Picked up or turned in</span>
+                  </span>
+                </label>
+              </div>
+            </div>
+
+            <div class="field-group form-full">
+              <label class="field-label" for="itemName">Item Name *</label>
+              <input
+                class="input"
+                type="text"
+                id="itemName"
+                maxlength="100"
+                required
+                placeholder="e.g., Black Lenovo Laptop Charger (65W)"
+              />
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="categorySelect">Category *</label>
+              <select class="select" id="categorySelect" required>
+                <option value="">Select category...</option>
+              </select>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="locationSelect">Campus Location *</label>
+              <select class="select" id="locationSelect" required>
+                <option value="">Select campus location...</option>
+              </select>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="itemDate">Date of Incident *</label>
+              <input class="input" type="date" id="itemDate" required />
+            </div>
+
+            <div class="field-group form-full">
+              <label class="field-label" for="itemDescription">Description &amp; Identifying Details *</label>
+              <textarea
+                class="textarea"
+                id="itemDescription"
+                maxlength="2000"
+                required
+                placeholder="Describe colour, brand, stickers, serial markings, or exact spot where it was lost/found..."
+              ></textarea>
+            </div>
+
+            <div class="form-full" style="display:flex; gap:12px; align-items:center;">
+              <button type="submit" class="btn btn-primary" id="submitReportBtn">
+                Submit Report
+              </button>
+              <a class="btn btn-ghost" href="index.html">Cancel</a>
+            </div>
+          </div>
+        </form>
+      </section>
+
+      <aside class="panel" style="background: var(--surface);">
+        <h2 class="section-title" style="font-size:1.25rem; margin-bottom:10px;">Reporting Guidelines</h2>
+        <ul class="flow-list">
+          <li>
+            <span class="flow-num">1</span>
+            <span>Use a specific item name so students searching the directory can recognize it immediately.</span>
+          </li>
+          <li>
+            <span class="flow-num">2</span>
+            <span>For found items, avoid publishing private ID numbers or lock-screen passcodes publicly so claimants can prove ownership privately.</span>
+          </li>
+          <li>
+            <span class="flow-num">3</span>
+            <span>Turn in high-value items (ID cards, wallets, laptops) to the Campus Security Desk after logging them here.</span>
+          </li>
+        </ul>
+      </aside>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>FindIt &middot; Campus Lost &amp; Found Management System</span>
+      <span>Records are saved directly to MySQL</span>
+    </div>
+  </footer>
+
+  <script src="script.js"></script>
+  <script>
+    (async function () {
+      const currentUser = await FindIt.initNav('report');
+      const authGuard = document.getElementById('authGuard');
+      const workspace = document.getElementById('reportWorkspace');
+
+      if (!currentUser) {
+        authGuard.classList.remove('hidden');
+        return;
+      }
+      workspace.classList.remove('hidden');
+
+      const categorySelect = document.getElementById('categorySelect');
+      const locationSelect = document.getElementById('locationSelect');
+      const itemDate = document.getElementById('itemDate');
+      const reportForm = document.getElementById('reportForm');
+      const reportError = document.getElementById('reportError');
+      const reportSuccess = document.getElementById('reportSuccess');
+      const submitBtn = document.getElementById('submitReportBtn');
+
+      const today = new Date().toISOString().slice(0, 10);
+      itemDate.max = today;
+      itemDate.value = today;
+
+      const urlParams = new URLSearchParams(window.location.search);
+      const preType = urlParams.get('type');
+      if (preType === 'lost' || preType === 'found') {
+        const radio = reportForm.querySelector(`input[name="item_type"][value="${preType}"]`);
+        if (radio) radio.checked = true;
+      }
+
+      try {
+        const meta = await FindIt.loadMeta();
+        meta.categories.forEach((cat) => {
+          const opt = document.createElement('option');
+          opt.value = cat.category_id;
+          opt.textContent = cat.category_name;
+          categorySelect.appendChild(opt);
+        });
+        meta.locations.forEach((loc) => {
+          const opt = document.createElement('option');
+          opt.value = loc.location_id;
+          opt.textContent = loc.location_name;
+          locationSelect.appendChild(opt);
+        });
+      } catch (err) {
+        reportError.textContent = `Could not load categories and locations: ${err.message}`;
+        reportError.classList.remove('hidden');
+      }
+
+      reportForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        reportError.classList.add('hidden');
+        reportSuccess.classList.add('hidden');
+
+        const itemType = reportForm.querySelector('input[name="item_type"]:checked')?.value;
+        const itemName = document.getElementById('itemName').value.trim();
+        const categoryId = Number(categorySelect.value);
+        const locationId = Number(locationSelect.value);
+        const dateVal = itemDate.value;
+        const description = document.getElementById('itemDescription').value.trim();
+
+        if (itemName.length < 2) {
+          reportError.textContent = 'Please enter an item name (at least 2 characters).';
+          reportError.classList.remove('hidden');
+          return;
+        }
+        if (!categoryId || !locationId) {
+          reportError.textContent = 'Please select both a category and a campus location.';
+          reportError.classList.remove('hidden');
+          return;
+        }
+        if (!dateVal || dateVal > today) {
+          reportError.textContent = 'Please select a valid incident date (not in the future).';
+          reportError.classList.remove('hidden');
+          return;
+        }
+        if (description.length < 5) {
+          reportError.textContent = 'Please provide a brief description (at least 5 characters).';
+          reportError.classList.remove('hidden');
+          return;
+        }
+
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Submitting...';
+
+        try {
+          const res = await FindIt.apiFetch('/api/items', {
+            method: 'POST',
+            body: JSON.stringify({
+              item_name: itemName,
+              description,
+              item_type: itemType,
+              category_id: categoryId,
+              location_id: locationId,
+              item_date: dateVal,
+            }),
+          });
+
+          FindIt.showToast('Item report submitted!', 'success');
+          reportSuccess.innerHTML = `
+            Report #${res.item.item_id} ("${FindIt.escapeHtml(res.item.item_name)}") saved to database.
+            <a href="browse.html" style="text-decoration:underline; font-weight:700; margin-left:6px;">View in Browse &rarr;</a>
+          `;
+          reportSuccess.classList.remove('hidden');
+          reportForm.reset();
+          itemDate.value = today;
+        } catch (err) {
+          reportError.textContent = err.message;
+          reportError.classList.remove('hidden');
+        } finally {
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Submit Report';
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

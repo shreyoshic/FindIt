@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Claims — FindIt</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="site-header" id="siteHeader"></header>
+
+  <main class="container">
+    <div class="page-header">
+      <div>
+        <span class="eyebrow">Ownership Verification</span>
+        <h1 class="page-title">Submit &amp; Track Claims</h1>
+        <p class="page-subtitle">
+          Submit proof of ownership for open found items and follow verification updates from administrators.
+        </p>
+      </div>
+      <div class="header-actions">
+        <a class="btn btn-secondary" href="browse.html?type=found">Browse Found Items</a>
+      </div>
+    </div>
+
+    <div id="authGuard" class="guard-box hidden">
+      <h3>Sign in required to manage claims</h3>
+      <p>Log in with your student account to claim a found item or check your claim status.</p>
+      <div style="display:flex; justify-content:center; gap:10px; margin-top:16px;">
+        <a class="btn btn-primary" href="login.html?redirect=claims.html">Sign In</a>
+        <a class="btn btn-secondary" href="register.html">Register</a>
+      </div>
+    </div>
+
+    <div id="claimsWorkspace" class="claims-split hidden">
+      <section class="panel">
+        <h2 class="section-title" style="font-size:1.35rem; margin-bottom:14px;">Submit an Ownership Claim</h2>
+        <form id="claimForm" class="auth-form" novalidate>
+          <div id="claimError" class="form-error hidden"></div>
+          <div id="claimSuccess" class="form-success hidden"></div>
+
+          <div class="field-group">
+            <label class="field-label" for="claimItemSelect">Found Item to Claim *</label>
+            <select class="select" id="claimItemSelect" required>
+              <option value="">Loading open found items...</option>
+            </select>
+          </div>
+
+          <div id="selectedItemPreview" class="claim-item-preview hidden"></div>
+
+          <div class="field-group">
+            <label class="field-label" for="claimDescInput">Proof of Ownership *</label>
+            <textarea
+              class="textarea"
+              id="claimDescInput"
+              maxlength="2000"
+              required
+              placeholder="Explain specific details only the owner would know (unique scratches, contents inside, serial number, wallpaper, initials)..."
+            ></textarea>
+          </div>
+
+          <button type="submit" class="btn btn-primary" id="submitClaimBtn">
+            Submit Ownership Claim
+          </button>
+        </form>
+      </section>
+
+      <section>
+        <div class="section-head">
+          <h2 class="section-title">My Submitted Claims</h2>
+        </div>
+        <div id="myClaimsContainer">
+          <div class="loading-box">
+            <div class="spinner"></div>
+            Loading your claims...
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>FindIt &middot; Campus Lost &amp; Found Management System</span>
+      <span>Verified claim audit trail powered by MySQL</span>
+    </div>
+  </footer>
+
+  <script src="script.js"></script>
+  <script>
+    (async function () {
+      const currentUser = await FindIt.initNav('claims');
+      const authGuard = document.getElementById('authGuard');
+      const workspace = document.getElementById('claimsWorkspace');
+
+      if (!currentUser) {
+        authGuard.classList.remove('hidden');
+        return;
+      }
+      workspace.classList.remove('hidden');
+
+      const claimItemSelect = document.getElementById('claimItemSelect');
+      const selectedPreview = document.getElementById('selectedItemPreview');
+      const claimDescInput = document.getElementById('claimDescInput');
+      const claimForm = document.getElementById('claimForm');
+      const claimError = document.getElementById('claimError');
+      const claimSuccess = document.getElementById('claimSuccess');
+      const submitClaimBtn = document.getElementById('submitClaimBtn');
+      const myClaimsContainer = document.getElementById('myClaimsContainer');
+
+      let claimableItems = [];
+
+      function updateItemPreview() {
+        const selectedId = Number(claimItemSelect.value);
+        const item = claimableItems.find((it) => it.item_id === selectedId);
+        if (!item) {
+          selectedPreview.classList.add('hidden');
+          selectedPreview.innerHTML = '';
+          return;
+        }
+        selectedPreview.classList.remove('hidden');
+        selectedPreview.innerHTML = `
+          <div style="font-weight:700; margin-bottom:4px;">${FindIt.escapeHtml(item.item_name)}</div>
+          <div style="color:var(--ink-secondary); margin-bottom:6px;">${FindIt.escapeHtml(
+            item.description || 'No description provided.'
+          )}</div>
+          <div style="font-size:0.8rem; color:var(--ink-muted);">
+            ${FindIt.escapeHtml(item.category_name)} &middot; ${FindIt.escapeHtml(
+          item.location_name
+        )} &middot; Found on ${FindIt.formatDate(item.item_date)}
+          </div>
+        `;
+      }
+
+      async function loadClaimableItems() {
+        try {
+          const { items } = await FindIt.apiFetch('/api/claims/claimable-items');
+          claimableItems = items;
+          claimItemSelect.innerHTML = '';
+
+          if (items.length === 0) {
+            const opt = document.createElement('option');
+            opt.value = '';
+            opt.textContent = 'No open found items available to claim right now';
+            claimItemSelect.appendChild(opt);
+            submitClaimBtn.disabled = true;
+            updateItemPreview();
+            return;
+          }
+
+          submitClaimBtn.disabled = false;
+          const placeholder = document.createElement('option');
+          placeholder.value = '';
+          placeholder.textContent = 'Select a found item...';
+          claimItemSelect.appendChild(placeholder);
+
+          items.forEach((item) => {
+            const opt = document.createElement('option');
+            opt.value = item.item_id;
+            opt.textContent = `#${item.item_id} — ${item.item_name} (${item.location_name})`;
+            claimItemSelect.appendChild(opt);
+          });
+
+          const preItemId = new URLSearchParams(window.location.search).get('itemId');
+          if (preItemId && items.some((i) => String(i.item_id) === preItemId)) {
+            claimItemSelect.value = preItemId;
+          }
+          updateItemPreview();
+        } catch (err) {
+          claimError.textContent = err.message;
+          claimError.classList.remove('hidden');
+        }
+      }
+
+      async function loadMyClaims() {
+        myClaimsContainer.innerHTML = `
+          <div class="loading-box">
+            <div class="spinner"></div>
+            Fetching your claims...
+          </div>
+        `;
+
+        try {
+          const { claims } = await FindIt.apiFetch('/api/claims/my');
+          if (claims.length === 0) {
+            myClaimsContainer.innerHTML = `
+              <div class="empty-box">
+                <h3>No claims submitted yet</h3>
+                <p>Select an open found item on the left to submit your first claim.</p>
+              </div>
+            `;
+            return;
+          }
+
+          myClaimsContainer.innerHTML = `
+            <div class="claims-stack">
+              ${claims
+                .map((c) => {
+                  const updatesHtml =
+                    c.updates && c.updates.length > 0
+                      ? `
+                      <div class="timeline">
+                        <div class="meta-k">Verification History</div>
+                        ${c.updates
+                          .map(
+                            (u) => `
+                          <div class="timeline-item">
+                            <strong>${FindIt.escapeHtml(u.old_status || 'new')} &rarr; ${FindIt.escapeHtml(
+                              u.new_status
+                            )}</strong>
+                            by ${FindIt.escapeHtml(u.updated_by_name)}
+                            &middot; ${FindIt.formatDateTime(u.updated_at)}
+                            ${
+                              u.remarks
+                                ? `<div style="margin-top:2px;">"${FindIt.escapeHtml(u.remarks)}"</div>`
+                                : ''
+                            }
+                          </div>
+                        `
+                          )
+                          .join('')}
+                      </div>
+                    `
+                      : '';
+
+                  return `
+                    <article class="claim-card">
+                      <div class="card-badges">
+                        <span class="meta-k">Claim #${c.claim_id} &middot; Item #${c.item_id}</span>
+                        ${FindIt.statusBadge(c.claim_status)}
+                      </div>
+                      <div>
+                        <h3 class="item-title">${FindIt.escapeHtml(c.item_name)}</h3>
+                        <div style="font-size:0.82rem; color:var(--ink-muted); margin-top:2px;">
+                          ${FindIt.escapeHtml(c.category_name)} &middot; ${FindIt.escapeHtml(
+                    c.location_name
+                  )} &middot; Submitted ${FindIt.formatDateTime(c.claim_date)}
+                        </div>
+                      </div>
+                      <p style="margin:0; font-size:0.9rem; color:var(--ink-secondary); white-space:pre-line;">
+                        ${FindIt.escapeHtml(c.claim_description)}
+                      </p>
+                      ${updatesHtml}
+                      ${
+                        c.claim_status === 'pending'
+                          ? `
+                        <div style="display:flex; justify-content:flex-end;">
+                          <button type="button" class="btn btn-danger btn-sm withdraw-claim-btn" data-claim-id="${c.claim_id}">
+                            Withdraw Pending Claim
+                          </button>
+                        </div>
+                      `
+                          : ''
+                      }
+                    </article>
+                  `;
+                })
+                .join('')}
+            </div>
+          `;
+
+          myClaimsContainer.querySelectorAll('.withdraw-claim-btn').forEach((btn) => {
+            btn.addEventListener('click', async () => {
+              btn.disabled = true;
+              btn.textContent = 'Withdrawing...';
+              try {
+                await FindIt.apiFetch(`/api/claims/${btn.dataset.claimId}`, {
+                  method: 'DELETE',
+                });
+                FindIt.showToast('Claim withdrawn.', 'success');
+                await Promise.all([loadClaimableItems(), loadMyClaims()]);
+              } catch (err) {
+                FindIt.showToast(err.message, 'error');
+                btn.disabled = false;
+                btn.textContent = 'Withdraw Pending Claim';
+              }
+            });
+          });
+        } catch (err) {
+          myClaimsContainer.innerHTML = `<div class="form-error">${FindIt.escapeHtml(err.message)}</div>`;
+        }
+      }
+
+      claimItemSelect.addEventListener('change', updateItemPreview);
+
+      claimForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        claimError.classList.add('hidden');
+        claimSuccess.classList.add('hidden');
+
+        const itemId = Number(claimItemSelect.value);
+        const claimDesc = claimDescInput.value.trim();
+
+        if (!itemId) {
+          claimError.textContent = 'Please select a found item to claim.';
+          claimError.classList.remove('hidden');
+          return;
+        }
+        if (claimDesc.length < 10) {
+          claimError.textContent = 'Please enter at least 10 characters explaining proof of ownership.';
+          claimError.classList.remove('hidden');
+          return;
+        }
+
+        submitClaimBtn.disabled = true;
+        submitClaimBtn.textContent = 'Submitting...';
+
+        try {
+          await FindIt.apiFetch('/api/claims', {
+            method: 'POST',
+            body: JSON.stringify({
+              item_id: itemId,
+              claim_description: claimDesc,
+            }),
+          });
+          claimSuccess.textContent = 'Ownership claim submitted and queued for administrator verification.';
+          claimSuccess.classList.remove('hidden');
+          claimDescInput.value = '';
+          FindIt.showToast('Claim submitted!', 'success');
+          await Promise.all([loadClaimableItems(), loadMyClaims()]);
+        } catch (err) {
+          claimError.textContent = err.message;
+          claimError.classList.remove('hidden');
+        } finally {
+          submitClaimBtn.disabled = false;
+          submitClaimBtn.textContent = 'Submit Ownership Claim';
+        }
+      });
+
+      await Promise.all([loadClaimableItems(), loadMyClaims()]);
+    })();
+  </script>
+</body>
+</html>

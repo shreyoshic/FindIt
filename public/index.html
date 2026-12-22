@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FindIt — Campus Lost &amp; Found Portal</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="site-header" id="siteHeader"></header>
+
+  <main class="container">
+    <section class="hero-panel">
+      <div>
+        <span class="eyebrow">University Campus Registry</span>
+        <h1>Reuniting students with lost campus belongings.</h1>
+        <p>
+          Report misplaced items, log belongings found around campus, search live records,
+          and submit verified ownership claims through one central student portal.
+        </p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="report.html?type=lost">Report Lost Item</a>
+          <a class="btn btn-secondary" href="report.html?type=found">Report Found Item</a>
+          <a class="btn btn-ghost" href="browse.html">Browse All Reports &rarr;</a>
+        </div>
+      </div>
+
+      <aside class="hero-aside">
+        <div class="hero-aside-title">How FindIt Works</div>
+        <ol class="flow-list">
+          <li>
+            <span class="flow-num">1</span>
+            <span><strong>Report:</strong> Log a lost or found item with campus location and date.</span>
+          </li>
+          <li>
+            <span class="flow-num">2</span>
+            <span><strong>Search:</strong> Filter live listings by category, building, or status.</span>
+          </li>
+          <li>
+            <span class="flow-num">3</span>
+            <span><strong>Claim:</strong> Submit identifying proof for found items awaiting pickup.</span>
+          </li>
+          <li>
+            <span class="flow-num">4</span>
+            <span><strong>Verify:</strong> Campus administrators verify claims with full audit logs.</span>
+          </li>
+        </ol>
+      </aside>
+    </section>
+
+    <section aria-label="Live portal statistics">
+      <div class="stats-grid" id="statsGrid">
+        <div class="stat-card">
+          <div class="stat-label">Total Reported Items</div>
+          <div class="stat-value" id="statTotal">—</div>
+          <div class="stat-foot" id="statOpenFoot">Loading live counts...</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Lost Items</div>
+          <div class="stat-value" id="statLost">—</div>
+          <div class="stat-foot">Active &amp; archived lost reports</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Found Items</div>
+          <div class="stat-value" id="statFound">—</div>
+          <div class="stat-foot">Turned in across campus</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Pending Claims</div>
+          <div class="stat-value" id="statPendingClaims">—</div>
+          <div class="stat-foot" id="statReturnedFoot">Awaiting admin review</div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <h2 class="section-title">Recently Reported Items</h2>
+        <a class="section-link" href="browse.html">View all items &rarr;</a>
+      </div>
+      <div id="recentContainer">
+        <div class="loading-box">
+          <div class="spinner"></div>
+          Fetching recent reports from MySQL...
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>FindIt &middot; Campus Lost &amp; Found Management System</span>
+      <span>Powered by Express.js &amp; MySQL</span>
+    </div>
+  </footer>
+
+  <script src="script.js"></script>
+  <script>
+    (async function () {
+      const currentUser = await FindIt.initNav('dashboard');
+
+      async function loadDashboard() {
+        try {
+          const [stats, recent] = await Promise.all([
+            FindIt.apiFetch('/api/items/stats'),
+            FindIt.apiFetch('/api/items?limit=6'),
+          ]);
+
+          document.getElementById('statTotal').textContent = stats.total_items;
+          document.getElementById('statLost').textContent = stats.lost_count;
+          document.getElementById('statFound').textContent = stats.found_count;
+          document.getElementById('statPendingClaims').textContent = stats.pending_claims_count;
+          document.getElementById('statOpenFoot').textContent =
+            `${stats.open_count} open · ${stats.claimed_count} claimed`;
+          document.getElementById('statReturnedFoot').textContent =
+            `${stats.returned_count} item(s) returned`;
+
+          const recentContainer = document.getElementById('recentContainer');
+          if (!recent.items || recent.items.length === 0) {
+            recentContainer.innerHTML = `
+              <div class="empty-box">
+                <h3>No items reported yet</h3>
+                <p>Be the first to report a lost or found item on campus.</p>
+                <a class="btn btn-primary" href="report.html">Report an Item</a>
+              </div>
+            `;
+            return;
+          }
+
+          recentContainer.innerHTML = `
+            <div class="cards-grid">
+              ${recent.items.map((item) => FindIt.renderItemCard(item, currentUser)).join('')}
+            </div>
+          `;
+
+          recentContainer.querySelectorAll('.view-item-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              FindIt.openItemModal(btn.dataset.itemId, currentUser, loadDashboard);
+            });
+          });
+        } catch (err) {
+          document.getElementById('recentContainer').innerHTML = `
+            <div class="form-error">Unable to load dashboard data: ${FindIt.escapeHtml(err.message)}</div>
+          `;
+        }
+      }
+
+      loadDashboard();
+    })();
+  </script>
+</body>
+</html>

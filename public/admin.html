@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Dashboard — FindIt</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="site-header" id="siteHeader"></header>
+
+  <main class="container">
+    <div class="page-header">
+      <div>
+        <span class="eyebrow">Administration &amp; Verification</span>
+        <h1 class="page-title">Admin Control Center</h1>
+        <p class="page-subtitle">
+          Verify ownership claims, update item statuses, and inspect the transactional audit trail.
+        </p>
+      </div>
+      <div class="header-actions">
+        <button type="button" class="btn btn-secondary" id="refreshAdminBtn">Refresh Data</button>
+      </div>
+    </div>
+
+    <div id="adminGuard" class="guard-box hidden">
+      <h3>Administrator access required</h3>
+      <p id="adminGuardMsg">Please sign in with an administrator account to access verification tools.</p>
+      <div style="display:flex; justify-content:center; gap:10px; margin-top:16px;">
+        <a class="btn btn-primary" href="login.html?redirect=admin.html">Sign In as Admin</a>
+        <a class="btn btn-secondary" href="index.html">Back to Dashboard</a>
+      </div>
+    </div>
+
+    <div id="adminWorkspace" class="hidden">
+      <div class="stats-grid" style="margin-bottom:24px;">
+        <div class="stat-card">
+          <div class="stat-label">Pending Claims</div>
+          <div class="stat-value" id="admPendingClaims">—</div>
+          <div class="stat-foot">Needs verification</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">All Claims</div>
+          <div class="stat-value" id="admTotalClaims">—</div>
+          <div class="stat-foot">Pending, approved &amp; rejected</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Reported Items</div>
+          <div class="stat-value" id="admTotalItems">—</div>
+          <div class="stat-foot" id="admOpenItemsFoot">Active &amp; closed</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Audit Log Entries</div>
+          <div class="stat-value" id="admUpdatesCount">—</div>
+          <div class="stat-foot">Recorded in claim_updates</div>
+        </div>
+      </div>
+
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab-btn active" data-tab="claims">Claims Verification</button>
+        <button type="button" class="tab-btn" data-tab="items">All Reported Items</button>
+        <button type="button" class="tab-btn" data-tab="history">Claim Audit History</button>
+      </div>
+
+      <!-- Tab 1: Claims -->
+      <section id="tab-claims">
+        <div class="section-head">
+          <h2 class="section-title" style="font-size:1.3rem;">Submitted Claims</h2>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <label class="field-label" for="adminClaimFilter">Filter:</label>
+            <select class="select" id="adminClaimFilter" style="width:auto; min-width:160px;">
+              <option value="pending">Pending Only</option>
+              <option value="">All Claims</option>
+              <option value="approved">Approved</option>
+              <option value="rejected">Rejected</option>
+            </select>
+          </div>
+        </div>
+        <div id="adminClaimsContainer">
+          <div class="loading-box"><div class="spinner"></div>Loading claims...</div>
+        </div>
+      </section>
+
+      <!-- Tab 2: Items -->
+      <section id="tab-items" class="hidden">
+        <div class="section-head">
+          <h2 class="section-title" style="font-size:1.3rem;">Reported Items</h2>
+          <div style="display:flex; flex-wrap:wrap; gap:10px;">
+            <input
+              type="search"
+              class="input"
+              id="adminItemSearch"
+              placeholder="Search item or reporter..."
+              style="width:220px;"
+            />
+            <select class="select" id="adminItemStatusFilter" style="width:150px;">
+              <option value="">All Statuses</option>
+              <option value="open">Open</option>
+              <option value="claimed">Claimed</option>
+              <option value="returned">Returned</option>
+              <option value="closed">Closed</option>
+            </select>
+          </div>
+        </div>
+        <div id="adminItemsContainer">
+          <div class="loading-box"><div class="spinner"></div>Loading items...</div>
+        </div>
+      </section>
+
+      <!-- Tab 3: Audit History -->
+      <section id="tab-history" class="hidden">
+        <div class="section-head">
+          <h2 class="section-title" style="font-size:1.3rem;">Claim Status Audit Log (claim_updates)</h2>
+        </div>
+        <div id="adminHistoryContainer">
+          <div class="loading-box"><div class="spinner"></div>Loading audit trail...</div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>FindIt &middot; Administrator Portal</span>
+      <span>Atomic claim verification via MySQL transactions</span>
+    </div>
+  </footer>
+
+  <script src="script.js"></script>
+  <script>
+    (async function () {
+      const currentUser = await FindIt.initNav('admin');
+      const adminGuard = document.getElementById('adminGuard');
+      const adminGuardMsg = document.getElementById('adminGuardMsg');
+      const adminWorkspace = document.getElementById('adminWorkspace');
+
+      if (!currentUser || currentUser.role !== 'admin') {
+        if (currentUser && currentUser.role !== 'admin') {
+          adminGuardMsg.textContent = `Signed in as "${currentUser.email}" (student role). Administrator privileges are required.`;
+        }
+        adminGuard.classList.remove('hidden');
+        return;
+      }
+
+      adminWorkspace.classList.remove('hidden');
+
+      const claimFilterSelect = document.getElementById('adminClaimFilter');
+      const itemSearchInput = document.getElementById('adminItemSearch');
+      const itemStatusFilter = document.getElementById('adminItemStatusFilter');
+      const claimsContainer = document.getElementById('adminClaimsContainer');
+      const itemsContainer = document.getElementById('adminItemsContainer');
+      const historyContainer = document.getElementById('adminHistoryContainer');
+
+      let searchTimer = null;
+
+      // Tab switching
+      document.querySelectorAll('.tab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          ['claims', 'items', 'history'].forEach((t) => {
+            document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== btn.dataset.tab);
+          });
+        });
+      });
+
+      async function loadSummaryCounts() {
+        const [allClaims, itemStats, updatesData] = await Promise.all([
+          FindIt.apiFetch('/api/admin/claims'),
+          FindIt.apiFetch('/api/items/stats'),
+          FindIt.apiFetch('/api/admin/claim-updates'),
+        ]);
+        const pendingCount = allClaims.claims.filter((c) => c.claim_status === 'pending').length;
+        document.getElementById('admPendingClaims').textContent = pendingCount;
+        document.getElementById('admTotalClaims').textContent = allClaims.claims.length;
+        document.getElementById('admTotalItems').textContent = itemStats.total_items;
+        document.getElementById('admOpenItemsFoot').textContent =
+          `${itemStats.open_count} open · ${itemStats.claimed_count} claimed`;
+        document.getElementById('admUpdatesCount').textContent = updatesData.updates.length;
+      }
+
+      function openDecisionModal(claim, decision) {
+        const isApprove = decision === 'approved';
+        const actionWord = isApprove ? 'Approve' : 'Reject';
+        const defaultRemark = isApprove
+          ? 'Ownership details verified by administrator.'
+          : 'Submitted description does not sufficiently match the item.';
+
+        FindIt.openModal({
+          title: `${actionWord} Claim #${claim.claim_id}`,
+          bodyHtml: `
+            <p style="margin:0 0 12px; color:var(--ink-secondary);">
+              <strong>Item:</strong> ${FindIt.escapeHtml(claim.item_name)}<br/>
+              <strong>Claimant:</strong> ${FindIt.escapeHtml(claim.claimant_name)} (${FindIt.escapeHtml(
+            claim.claimant_email
+          )})
+            </p>
+            ${
+              isApprove
+                ? `<div class="form-success" style="margin-bottom:12px;">
+                    Approving this claim will atomically mark the item as <strong>claimed</strong> and log the decision in <code>claim_updates</code>.
+                  </div>`
+                : `<div class="form-error" style="margin-bottom:12px;">
+                    Rejecting this claim will record the rejection and remarks in <code>claim_updates</code>.
+                  </div>`
+            }
+            <div class="field-group">
+              <label class="field-label" for="decisionRemarksInput">Verification Remarks</label>
+              <textarea class="textarea" id="decisionRemarksInput" maxlength="1000">${FindIt.escapeHtml(
+                defaultRemark
+              )}</textarea>
+            </div>
+          `,
+          footerHtml: `
+            <button type="button" class="btn btn-secondary btn-sm" id="cancelDecisionBtn">Cancel</button>
+            <button type="button" class="btn ${
+              isApprove ? 'btn-primary' : 'btn-danger'
+            } btn-sm" id="confirmDecisionBtn">Confirm ${actionWord}</button>
+          `,
+        });
+
+        document.getElementById('cancelDecisionBtn').addEventListener('click', FindIt.closeModal);
+        const confirmBtn = document.getElementById('confirmDecisionBtn');
+        confirmBtn.addEventListener('click', async () => {
+          const remarks = document.getElementById('decisionRemarksInput').value.trim();
+          confirmBtn.disabled = true;
+          confirmBtn.textContent = 'Saving...';
+          try {
+            const res = await FindIt.apiFetch(`/api/admin/claims/${claim.claim_id}/decision`, {
+              method: 'PATCH',
+              body: JSON.stringify({ decision, remarks }),
+            });
+            FindIt.closeModal();
+            FindIt.showToast(res.message, 'success');
+            await refreshAll();
+          } catch (err) {
+            FindIt.showToast(err.message, 'error');
+            confirmBtn.disabled = false;
+            confirmBtn.textContent = `Confirm ${actionWord}`;
+          }
+        });
+      }
+
+      async function loadClaims() {
+        const status = claimFilterSelect.value;
+        const url = status ? `/api/admin/claims?status=${encodeURIComponent(status)}` : '/api/admin/claims';
+        claimsContainer.innerHTML = '<div class="loading-box"><div class="spinner"></div>Loading claims...</div>';
+
+        try {
+          const { claims } = await FindIt.apiFetch(url);
+          if (claims.length === 0) {
+            claimsContainer.innerHTML = `
+              <div class="empty-box">
+                <h3>No claims match this filter</h3>
+                <p>Switch the filter dropdown above to view processed or all claims.</p>
+              </div>
+            `;
+            return;
+          }
+
+          claimsContainer.innerHTML = `
+            <div class="claims-stack">
+              ${claims
+                .map(
+                  (c) => `
+                <article class="claim-card">
+                  <div class="card-badges">
+                    <span class="meta-k">
+                      Claim #${c.claim_id} &middot; Item #${c.item_id} (${FindIt.escapeHtml(c.item_status)})
+                    </span>
+                    ${FindIt.statusBadge(c.claim_status)}
+                  </div>
+                  <div style="display:flex; flex-wrap:wrap; justify-content:space-between; gap:12px;">
+                    <div>
+                      <h3 class="item-title">${FindIt.escapeHtml(c.item_name)}</h3>
+                      <div style="font-size:0.83rem; color:var(--ink-secondary); margin-top:3px;">
+                        <strong>Claimant:</strong> ${FindIt.escapeHtml(c.claimant_name)} (${FindIt.escapeHtml(
+                    c.claimant_email
+                  )}) &middot;
+                        <strong>Location:</strong> ${FindIt.escapeHtml(c.location_name)} &middot;
+                        <strong>Submitted:</strong> ${FindIt.formatDateTime(c.claim_date)}
+                      </div>
+                    </div>
+                  </div>
+                  <div style="background:var(--bg); border:1px solid var(--border); border-radius:var(--radius-sm); padding:12px 14px; font-size:0.9rem;">
+                    <div class="meta-k" style="margin-bottom:4px;">Claimant Explanation</div>
+                    <div style="white-space:pre-line;">${FindIt.escapeHtml(c.claim_description)}</div>
+                  </div>
+                  ${
+                    c.claim_status === 'pending'
+                      ? `
+                    <div style="display:flex; justify-content:flex-end; gap:10px;">
+                      <button type="button" class="btn btn-danger btn-sm reject-claim-btn" data-claim-id="${c.claim_id}">
+                        Reject Claim
+                      </button>
+                      <button type="button" class="btn btn-primary btn-sm approve-claim-btn" data-claim-id="${c.claim_id}">
+                        Approve Claim
+                      </button>
+                    </div>
+                  `
+                      : ''
+                  }
+                </article>
+              `
+                )
+                .join('')}
+            </div>
+          `;
+
+          const claimById = new Map(claims.map((c) => [String(c.claim_id), c]));
+          claimsContainer.querySelectorAll('.approve-claim-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              openDecisionModal(claimById.get(btn.dataset.claimId), 'approved');
+            });
+          });
+          claimsContainer.querySelectorAll('.reject-claim-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              openDecisionModal(claimById.get(btn.dataset.claimId), 'rejected');
+            });
+          });
+        } catch (err) {
+          claimsContainer.innerHTML = `<div class="form-error">${FindIt.escapeHtml(err.message)}</div>`;
+        }
+      }
+
+      async function loadAdminItems() {
+        const params = new URLSearchParams();
+        if (itemSearchInput.value.trim()) params.set('search', itemSearchInput.value.trim());
+        if (itemStatusFilter.value) params.set('status', itemStatusFilter.value);
+        const query = params.toString();
+
+        itemsContainer.innerHTML = '<div class="loading-box"><div class="spinner"></div>Loading items...</div>';
+
+        try {
+          const { items } = await FindIt.apiFetch(`/api/admin/items${query ? `?${query}` : ''}`);
+          if (items.length === 0) {
+            itemsContainer.innerHTML = `
+              <div class="empty-box">
+                <h3>No items found</h3>
+                <p>No reported items match the current search or status filter.</p>
+              </div>
+            `;
+            return;
+          }
+
+          itemsContainer.innerHTML = `
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Item</th>
+                    <th>Type</th>
+                    <th>Category &amp; Location</th>
+                    <th>Reporter</th>
+                    <th>Date</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${items
+                    .map(
+                      (item) => `
+                    <tr>
+                      <td>#${item.item_id}</td>
+                      <td>
+                        <strong>${FindIt.escapeHtml(item.item_name)}</strong>
+                        <div style="font-size:0.78rem; color:var(--ink-muted);">
+                          ${item.pending_claims} pending / ${item.total_claims} total claims
+                        </div>
+                      </td>
+                      <td>${FindIt.typeBadge(item.item_type)}</td>
+                      <td>
+                        <div>${FindIt.escapeHtml(item.category_name)}</div>
+                        <div style="font-size:0.8rem; color:var(--ink-muted);">${FindIt.escapeHtml(
+                          item.location_name
+                        )}</div>
+                      </td>
+                      <td>
+                        <div>${FindIt.escapeHtml(item.reporter_name)}</div>
+                        <div style="font-size:0.78rem; color:var(--ink-muted);">${FindIt.escapeHtml(
+                          item.reporter_email
+                        )}</div>
+                      </td>
+                      <td style="white-space:nowrap;">${FindIt.formatDate(item.item_date)}</td>
+                      <td>
+                        <select class="select item-status-select" data-item-id="${item.item_id}" style="min-width:125px; padding:6px 10px; font-size:0.83rem;">
+                          ${['open', 'claimed', 'returned', 'closed']
+                            .map(
+                              (st) =>
+                                `<option value="${st}" ${item.status === st ? 'selected' : ''}>${st}</option>`
+                            )
+                            .join('')}
+                        </select>
+                      </td>
+                      <td>
+                        <button type="button" class="btn btn-danger btn-sm admin-delete-item-btn" data-item-id="${
+                          item.item_id
+                        }" data-item-name="${FindIt.escapeHtml(item.item_name)}">
+                          Delete
+                        </button>
+                      </td>
+                    </tr>
+                  `
+                    )
+                    .join('')}
+                </tbody>
+              </table>
+            </div>
+          `;
+
+          itemsContainer.querySelectorAll('.item-status-select').forEach((sel) => {
+            sel.addEventListener('change', async () => {
+              const id = sel.dataset.itemId;
+              const newStatus = sel.value;
+              sel.disabled = true;
+              try {
+                const res = await FindIt.apiFetch(`/api/admin/items/${id}/status`, {
+                  method: 'PATCH',
+                  body: JSON.stringify({ status: newStatus }),
+                });
+                FindIt.showToast(res.message, 'success');
+                await loadSummaryCounts();
+              } catch (err) {
+                FindIt.showToast(err.message, 'error');
+                await loadAdminItems();
+              } finally {
+                sel.disabled = false;
+              }
+            });
+          });
+
+          itemsContainer.querySelectorAll('.admin-delete-item-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const id = btn.dataset.itemId;
+              const name = btn.dataset.itemName;
+              FindIt.openModal({
+                title: `Delete Item #${id}`,
+                bodyHtml: `
+                  <p style="margin:0;">
+                    Are you sure you want to permanently delete <strong>${FindIt.escapeHtml(name)}</strong>
+                    along with any associated claims and audit logs?
+                  </p>
+                `,
+                footerHtml: `
+                  <button type="button" class="btn btn-secondary btn-sm" id="cancelDelBtn">Cancel</button>
+                  <button type="button" class="btn btn-danger btn-sm" id="confirmDelBtn">Delete Permanently</button>
+                `,
+              });
+              document.getElementById('cancelDelBtn').addEventListener('click', FindIt.closeModal);
+              const confirmBtn = document.getElementById('confirmDelBtn');
+              confirmBtn.addEventListener('click', async () => {
+                confirmBtn.disabled = true;
+                confirmBtn.textContent = 'Deleting...';
+                try {
+                  await FindIt.apiFetch(`/api/admin/items/${id}`, { method: 'DELETE' });
+                  FindIt.closeModal();
+                  FindIt.showToast('Item deleted.', 'success');
+                  await refreshAll();
+                } catch (err) {
+                  FindIt.showToast(err.message, 'error');
+                  confirmBtn.disabled = false;
+                  confirmBtn.textContent = 'Delete Permanently';
+                }
+              });
+            });
+          });
+        } catch (err) {
+          itemsContainer.innerHTML = `<div class="form-error">${FindIt.escapeHtml(err.message)}</div>`;
+        }
+      }
+
+      async function loadHistory() {
+        historyContainer.innerHTML = '<div class="loading-box"><div class="spinner"></div>Loading audit log...</div>';
+        try {
+          const { updates } = await FindIt.apiFetch('/api/admin/claim-updates');
+          if (updates.length === 0) {
+            historyContainer.innerHTML = `
+              <div class="empty-box">
+                <h3>No claim updates recorded yet</h3>
+                <p>Approving or rejecting a claim automatically records an entry in claim_updates.</p>
+              </div>
+            `;
+            return;
+          }
+
+          historyContainer.innerHTML = `
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Update ID</th>
+                    <th>Claim / Item</th>
+                    <th>Claimant</th>
+                    <th>Transition</th>
+                    <th>Updated By</th>
+                    <th>Remarks</th>
+                    <th>Timestamp</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${updates
+                    .map(
+                      (u) => `
+                    <tr>
+                      <td>#${u.update_id}</td>
+                      <td>
+                        <strong>Claim #${u.claim_id}</strong>
+                        <div style="font-size:0.8rem; color:var(--ink-muted);">${FindIt.escapeHtml(
+                          u.item_name
+                        )}</div>
+                      </td>
+                      <td>${FindIt.escapeHtml(u.claimant_name)}</td>
+                      <td style="white-space:nowrap;">
+                        ${FindIt.statusBadge(u.old_status || 'pending')}
+                        <span style="margin:0 4px;">&rarr;</span>
+                        ${FindIt.statusBadge(u.new_status)}
+                      </td>
+                      <td>${FindIt.escapeHtml(u.updated_by_name)}</td>
+                      <td>${FindIt.escapeHtml(u.remarks || '—')}</td>
+                      <td style="white-space:nowrap;">${FindIt.formatDateTime(u.updated_at)}</td>
+                    </tr>
+                  `
+                    )
+                    .join('')}
+                </tbody>
+              </table>
+            </div>
+          `;
+        } catch (err) {
+          historyContainer.innerHTML = `<div class="form-error">${FindIt.escapeHtml(err.message)}</div>`;
+        }
+      }
+
+      async function refreshAll() {
+        await Promise.all([loadSummaryCounts(), loadClaims(), loadAdminItems(), loadHistory()]);
+      }
+
+      claimFilterSelect.addEventListener('change', loadClaims);
+      itemStatusFilter.addEventListener('change', loadAdminItems);
+      itemSearchInput.addEventListener('input', () => {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(loadAdminItems, 260);
+      });
+      document.getElementById('refreshAdminBtn').addEventListener('click', refreshAll);
+
+      await refreshAll();
+    })();
+  </script>
+</body>
+</html>

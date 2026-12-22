@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sign In — FindIt</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="site-header" id="siteHeader"></header>
+
+  <main class="container">
+    <div class="auth-wrap">
+      <section class="auth-card">
+        <span class="eyebrow">Campus Portal Access</span>
+        <h1>Sign in to FindIt</h1>
+        <p class="sub">Access your reports, submit ownership claims, or review pending verifications.</p>
+
+        <form id="loginForm" class="auth-form" novalidate>
+          <div id="loginError" class="form-error hidden"></div>
+
+          <div class="field-group">
+            <label class="field-label" for="emailInput">Campus Email</label>
+            <input
+              class="input"
+              type="email"
+              id="emailInput"
+              required
+              autocomplete="email"
+              placeholder="name@campus.edu"
+            />
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="passwordInput">Password</label>
+            <input
+              class="input"
+              type="password"
+              id="passwordInput"
+              required
+              autocomplete="current-password"
+              placeholder="Enter your password"
+            />
+          </div>
+
+          <button type="submit" class="btn btn-primary" id="loginBtn" style="margin-top:4px;">
+            Sign In
+          </button>
+        </form>
+
+        <div class="auth-footer">
+          New to FindIt? <a href="register.html">Create a student account</a>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>FindIt &middot; Campus Lost &amp; Found Management System</span>
+      <span>Secured with bcrypt &amp; JWT</span>
+    </div>
+  </footer>
+
+  <script src="script.js"></script>
+  <script>
+    (async function () {
+      const existingUser = await FindIt.initNav('login');
+      const redirectParam = new URLSearchParams(window.location.search).get('redirect');
+      const safeRedirect =
+        redirectParam && /^[a-zA-Z0-9_-]+\.html$/.test(redirectParam) ? redirectParam : null;
+
+      if (existingUser) {
+        window.location.href = safeRedirect || (existingUser.role === 'admin' ? 'admin.html' : 'index.html');
+        return;
+      }
+
+      const form = document.getElementById('loginForm');
+      const errorBox = document.getElementById('loginError');
+      const loginBtn = document.getElementById('loginBtn');
+
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        errorBox.classList.add('hidden');
+
+        const email = document.getElementById('emailInput').value.trim();
+        const password = document.getElementById('passwordInput').value;
+
+        if (!email || !password) {
+          errorBox.textContent = 'Please enter both your email and password.';
+          errorBox.classList.remove('hidden');
+          return;
+        }
+
+        loginBtn.disabled = true;
+        loginBtn.textContent = 'Signing in...';
+
+        try {
+          const res = await FindIt.apiFetch('/api/auth/login', {
+            method: 'POST',
+            body: JSON.stringify({ email, password }),
+          });
+          FindIt.setSession(res.token, res.user);
+          FindIt.showToast(`Welcome back, ${res.user.name}!`, 'success');
+          window.location.href = safeRedirect || (res.user.role === 'admin' ? 'admin.html' : 'index.html');
+        } catch (err) {
+          errorBox.textContent = err.message;
+          errorBox.classList.remove('hidden');
+          loginBtn.disabled = false;
+          loginBtn.textContent = 'Sign In';
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
